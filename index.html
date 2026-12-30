@@ -47,6 +47,7 @@ button{cursor:pointer;border:0;background:none;border-radius:10px;min-height:44p
 .meal{flex:1;min-width:0;text-align:left;padding:8px 6px 8px 12px;height:auto}
 .meal strong{display:block;font-weight:600;overflow-wrap:anywhere}
 .meal small{display:block;color:var(--soft);font-size:13px}
+.meal .alt::before{content:"+ ";color:var(--soft)}
 .meal .note{color:var(--warn)}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;background:var(--line)}
 .dot.carbs{background:var(--carbs)}.dot.veg{background:var(--veg)}.dot.balanced{background:var(--balanced)}
@@ -211,14 +212,17 @@ var Engine = (function () {
   function isoOf(no) { return new Date(no * DAY_MS).toISOString().slice(0, 10); }
   function validDate(d) { return /^\d{4}-\d\d-\d\d$/.test(d) && !isNaN(dayNo(d)); }
 
-  /* days: { 'YYYY-MM-DD': { L: {mealId, name, locked}, D: {...} } } ; a missing slot is a meal not needed */
+  /* days: { 'YYYY-MM-DD': { L: {mealId, name, locked}, D: {...} } } ; a missing slot is a meal not needed.
+     A slot may also have alt: {mealId, name}, a second meal added by hand for part of the family. */
   function cleanDays(days) {
     var out = {};
     days = days || {};
     Object.keys(days).filter(validDate).sort().forEach(function (d) {
       ['L', 'D'].forEach(function (k) {
         var s = days[d] && days[d][k];
-        if (s) (out[d] = out[d] || {})[k] = { mealId: String(s.mealId || ''), name: String(s.name || ''), locked: yes(s.locked, false) };
+        if (!s) return;
+        var slot = (out[d] = out[d] || {})[k] = { mealId: String(s.mealId || ''), name: String(s.name || ''), locked: yes(s.locked, false) };
+        if (s.alt && s.alt.name) slot.alt = { mealId: String(s.alt.mealId || ''), name: String(s.alt.name) };
       });
     });
     return out;
@@ -235,16 +239,22 @@ var Engine = (function () {
     return keys;
   }
 
-  /* Everything known around the 7 days that begin at "start". */
-  function context(state, start) {
+  /* Everything known around the 7 days that begin at "start".
+     Second meals only count as repeats; stays(key) tells which ones are kept (all by default). */
+  function context(state, start, stays) {
     var byId = {}, usage = {}, outside = {}, first = dayNo(start);
     state.meals.forEach(function (m) { byId[m.id] = m; });
+    function use(id, n) { (usage[id] = usage[id] || []).push(n); }
     Object.keys(state.days).forEach(function (d) {
-      var n = dayNo(d);
-      if (n >= first && n < first + 7) return;
+      var n = dayNo(d), inside = n >= first && n < first + 7;
+      ['L', 'D'].forEach(function (k) {
+        var alt = state.days[d][k] && state.days[d][k].alt;
+        if (alt && alt.mealId && (!inside || !stays || stays(n + k))) use(alt.mealId, n);
+      });
+      if (inside) return;
       ['L', 'D'].forEach(function (k) {
         var s = state.days[d][k];
-        if (s && s.mealId) { outside[n + k] = s.mealId; (usage[s.mealId] = usage[s.mealId] || []).push(n); }
+        if (s && s.mealId) { outside[n + k] = s.mealId; use(s.mealId, n); }
       });
     });
     return { settings: state.settings, meals: state.meals, byId: byId, usage: usage, outside: outside, keys: windowKeys(start) };
@@ -331,9 +341,9 @@ var Engine = (function () {
      Returns the 7 days, ready to replace those in state.days. */
   function generate(state, start, wanted, rnd) {
     rnd = rnd || Math.random;
-    var ctx = context(state, start), base = {}, todo = [], size = {};
+    var ctx = context(state, start, stays), base = {}, todo = [], size = {};
     var keys = ctx.keys.filter(function (k) { return wanted[k]; });
-    function stays(k) { var s = slotAt(state, k); return s && (s.locked || wanted[k] === 'keep'); }
+    function stays(k) { var s = slotAt(state, k); return !!(s && wanted[k] && (s.locked || wanted[k] === 'keep')); }
     keys.forEach(function (k) {
       if (stays(k)) base[k] = slotAt(state, k).mealId;
       else { todo.push(k); size[k] = fixedFor(ctx, k) ? -1000 : options(ctx, k, {}).length; }
@@ -557,6 +567,7 @@ var Store = (function () {
     }
     return '<div class="slot"><button class="meal" data-act="slot" data-k="' + k + '"><small>' + (m ? '<i class="dot ' + m.type + '"></i>' : '') + label +
       (m ? ' · ' + describe(m) : '') + '</small><strong>' + esc(m ? m.name : s.name || 'Aucun repas ne convient') + '</strong>' +
+      (s.alt ? '<strong class="alt">' + esc(altName(s)) + '</strong>' : '') +
       (notes.length ? '<small class="note">' + esc(notes.join('. ')) + '</small>' : '') + '</button>' +
       '<button class="icon" data-act="lock" data-k="' + k + '" aria-pressed="' + s.locked + '" aria-label="Garder ' + slotName(k) + '">' + svg(s.locked ? 'lock' : 'unlock') + '</button>' +
       '<button class="icon" data-act="reroll" data-k="' + k + '" aria-label="Changer ' + slotName(k) + '"' + (s.locked ? ' disabled style="opacity:.3"' : '') + '>' + svg('dice') + '</button></div>';
@@ -634,20 +645,34 @@ var Store = (function () {
     }
     return html + '</div>' + (any ? '<p class="soft">Ces jours ont déjà des repas : les repas verrouillés restent, les autres changent.</p>' : '');
   }
+  function altName(s) { var m = state.meals.filter(function (x) { return x.id === s.alt.mealId; })[0]; return m ? m.name : s.alt.name; }
+  /* Sets the main or the second meal of a slot, and locks it so that planning again keeps it. */
+  function putMeal(k, alt, mealId, name) {
+    var s = clone(E.slotAt(state, k)), v = { mealId: mealId, name: name };
+    if (alt) s.alt = v; else Object.assign(s, v);
+    if (s.alt && s.alt.mealId && s.alt.mealId === s.mealId) delete s.alt;
+    s.locked = true;
+    close(); setSlot(k, s, name + ' : choisi et verrouillé');
+  }
+  function freeForm(k, alt) {
+    return '<form id="free-form" data-k="' + k + '" data-alt="' + (alt || '') + '" class="row"><input type="text" name="text" maxlength="80" placeholder="Autre chose, ex. : restes" aria-label="Autre chose"><button class="plain">OK</button></form>';
+  }
   function slotDialog(k) {
     var s = E.slotAt(state, k);
-    open('<h2>' + slotName(k) + '</h2><p>' + esc(s.name || 'Pas encore de repas') + '</p><div class="stack">' +
+    open('<h2>' + slotName(k) + '</h2><p>' + esc(s.name || 'Pas encore de repas') + (s.alt ? '<br>+ ' + esc(altName(s)) : '') + '</p><div class="stack">' +
       '<button class="primary" data-act="choose" data-k="' + k + '">Choisir dans mes repas</button>' +
-      '<form id="free-form" data-k="' + k + '" class="row"><input type="text" name="text" maxlength="80" placeholder="Autre chose, ex. : restes" aria-label="Autre chose"><button class="plain">OK</button></form>' +
+      freeForm(k) +
+      (s.name ? '<button class="plain" data-act="choose" data-alt="1" data-k="' + k + '">' + (s.alt ? 'Changer le 2e repas' : 'Ajouter un 2e repas') + '</button>' : '') +
+      (s.alt ? '<button data-act="unsplit" data-k="' + k + '">Retirer le 2e repas</button>' : '') +
       '<button class="danger" data-act="drop" data-k="' + k + '">Pas de repas à prévoir</button><button data-act="close">Fermer</button></div>');
   }
-  function chooseList(k, q) {
-    var a = around(k), ctx = a.ctx, plan = a.plan;
-    var list = state.meals.filter(function (m) { return m.active && matches(m, q); }).map(function (m) { var i = E.issues(ctx, k, m, plan); return { m: m, i: i, p: E.penalty(i) }; })
+  function chooseList(k, q, alt) {
+    var a = around(k), ctx = a.ctx, plan = a.plan, s = E.slotAt(state, k);
+    var list = state.meals.filter(function (m) { return m.active && matches(m, q) && !(alt && (m.id === s.mealId || s.alt && m.id === s.alt.mealId)); }).map(function (m) { var i = E.issues(ctx, k, m, plan); return { m: m, i: i, p: E.penalty(i) }; })
       .sort(function (a, b) { return a.p - b.p || byName(a.m, b.m); });
     return list.map(function (o) {
       var t = o.i.map(function (x) { return x.text; }).filter(Boolean).join('. ');
-      return '<button data-act="set" data-k="' + k + '" data-v="' + esc(o.m.id) + '"><strong>' + esc(o.m.name) + '</strong><br><span class="soft"><i class="dot ' + o.m.type + '"></i>' + describe(o.m) + (t ? '. ' + esc(t) : '') + '</span></button>';
+      return '<button data-act="set" data-k="' + k + '" data-alt="' + (alt || '') + '" data-v="' + esc(o.m.id) + '"><strong>' + esc(o.m.name) + '</strong><br><span class="soft"><i class="dot ' + o.m.type + '"></i>' + describe(o.m) + (t ? '. ' + esc(t) : '') + '</span></button>';
     }).join('') || '<p class="soft pad">Aucun repas ne correspond.</p>';
   }
   function editDialog(id) {
@@ -676,23 +701,28 @@ var Store = (function () {
     reroll: function (b) {
       var k = b.dataset.k, cur = E.slotAt(state, k), a = around(k), ctx = a.ctx, plan = a.plan;
       delete plan[k];
-      seen[k] = seen[k] || {}; if (cur.mealId) seen[k][cur.mealId] = 1;
+      function skip() { if (cur.mealId) seen[k][cur.mealId] = 1; if (cur.alt) seen[k][cur.alt.mealId] = 1; }
+      seen[k] = seen[k] || {}; skip();
       var m = E.pick(ctx, k, plan, seen[k], Math.random);
       if (!m) { /* every option was shown: start over, only skipping the current one */
-        seen[k] = {}; if (cur.mealId) seen[k][cur.mealId] = 1;
+        seen[k] = {}; skip();
         m = E.pick(ctx, k, plan, seen[k], Math.random);
       }
       if (!m) return toast('Aucun autre repas ne respecte les règles ici');
-      setSlot(k, { mealId: m.id, name: m.name, locked: false });
+      setSlot(k, Object.assign(clone(cur), { mealId: m.id, name: m.name, locked: false }));
     },
     choose: function (b) {
-      var k = b.dataset.k;
-      open('<div class="row"><h2 class="grow">' + slotName(k) + '</h2><button data-act="close">Annuler</button></div><p class="soft">Les plus adaptés en premier.</p>' +
-        '<input type="search" id="choose-search" data-k="' + k + '" placeholder="Rechercher" aria-label="Rechercher un repas"><div class="list" id="choose-list">' + chooseList(k, '') + '</div>');
+      var k = b.dataset.k, alt = b.dataset.alt || '';
+      open('<div class="row"><h2 class="grow">' + slotName(k) + (alt ? ', 2e repas' : '') + '</h2><button data-act="close">Annuler</button></div><p class="soft">Les plus adaptés en premier.</p>' + (alt ? freeForm(k, alt) + '<p></p>' : '') +
+        '<input type="search" id="choose-search" data-k="' + k + '" data-alt="' + alt + '" placeholder="Rechercher" aria-label="Rechercher un repas"><div class="list" id="choose-list">' + chooseList(k, '', alt) + '</div>');
     },
     set: function (b) {
       var m = state.meals.filter(function (x) { return x.id === b.dataset.v; })[0];
-      close(); setSlot(b.dataset.k, { mealId: m.id, name: m.name, locked: true }, m.name + ' : choisi et verrouillé');
+      putMeal(b.dataset.k, b.dataset.alt, m.id, m.name);
+    },
+    unsplit: function (b) {
+      var s = clone(E.slotAt(state, b.dataset.k)), name = altName(s);
+      delete s.alt; close(); setSlot(b.dataset.k, s, name + ' : retiré');
     },
     drop: function (b) { close(); setSlot(b.dataset.k, null, slotName(b.dataset.k) + ' : retiré'); },
     edit: function (b) { editDialog(b.dataset.v); },
@@ -732,7 +762,7 @@ var Store = (function () {
   });
   document.addEventListener('input', function (e) {
     if (e.target.id === 'search') { search = e.target.value; $('meal-list').innerHTML = mealList(); }
-    if (e.target.id === 'choose-search') $('choose-list').innerHTML = chooseList(e.target.dataset.k, e.target.value);
+    if (e.target.id === 'choose-search') $('choose-list').innerHTML = chooseList(e.target.dataset.k, e.target.value, e.target.dataset.alt);
   });
   document.addEventListener('change', function (e) {
     var t = e.target, s = state && state.settings;
@@ -767,7 +797,7 @@ var Store = (function () {
       seen = {}; back = 0; close(); setDays(E.generate(state, planStart(from), wanted), '7 jours planifiés'); scrollTo(0, 0);
     } else if (f.id === 'free-form') {
       var text = el.text.value.trim();
-      if (text) { close(); setSlot(f.dataset.k, { mealId: '', name: text, locked: true }, text + ' : choisi et verrouillé'); }
+      if (text) putMeal(f.dataset.k, f.dataset.alt, '', text);
     } else if (f.id === 'meal-form') {
       if (!el.name.value.trim()) return el.name.focus();
       var m = { id: f.dataset.id || 'm-' + Date.now().toString(36), name: el.name.value, when: el.when.value, type: el.type.value, protein: el.protein.value, group: el.group.value, freq: el.freq.value, long: el.long.checked, active: el.active.checked };

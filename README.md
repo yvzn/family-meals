@@ -6,6 +6,7 @@ A small phone app (in French) that plans lunches and dinners for the next 7 days
 - Fixed meals, such as pasta on Monday evening and pizza on Saturday evening.
 - Balance rules: carbs at one meal and vegetables at the other, no meat at dinner, long cooking on weekends only. Each can be off, "if possible" or "always".
 - Avoids repeats, and lets you change, lock or pick any meal by hand.
+- A planned slot can get a second meal by hand, for example one for the parents and one for the kids.
 
 It runs for free on your Google account and keeps its data in a Google Sheet that only you can open.
 
@@ -62,7 +63,7 @@ You can edit the `Meals` tab directly. Reload the app afterwards, before changin
 
 Keep the column titles as they are.
 
-Planned meals are in the `Planning` tab, one row per meal.
+Planned meals are in the `Planning` tab, one row per lunch or dinner. `meal2` is the optional second meal.
 
 ## If something goes wrong
 

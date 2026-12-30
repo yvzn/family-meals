@@ -5,7 +5,9 @@
  */
 
 var MEAL_COLUMNS = ['name', 'when', 'type', 'protein', 'group', 'long', 'freq', 'active', 'id'];
-var PLAN_COLUMNS = ['date', 'slot', 'meal', 'locked', 'mealId'];
+var PLAN_COLUMNS = ['date', 'slot', 'meal', 'locked', 'mealId', 'meal2', 'meal2Id'];
+// Columns added after the first release: a Sheet without them still loads, and gets them at the next save.
+var OPTIONAL_COLUMNS = ['meal2', 'meal2Id'];
 var SETTING_COLUMNS = ['setting', 'value'];
 
 function doGet() {
@@ -31,7 +33,7 @@ function loadData() {
   (readTab_('Planning', PLAN_COLUMNS) || []).forEach(function (r) {
     if (!r.date) return;
     var day = data.days[r.date] = data.days[r.date] || {};
-    day[r.slot === 'Lunch' ? 'L' : 'D'] = { mealId: r.mealId, name: r.meal, locked: r.locked };
+    day[r.slot === 'Lunch' ? 'L' : 'D'] = { mealId: r.mealId, name: r.meal, locked: r.locked, alt: { mealId: r.meal2Id, name: r.meal2 } };
   });
   return JSON.stringify(data);
 }
@@ -67,7 +69,11 @@ function saveChanges(json) {
 
 function dayRows_(date, day) {
   return Object.keys(day).map(function (k) {
-    return { date: date, slot: k === 'L' ? 'Lunch' : 'Dinner', meal: day[k].name, locked: day[k].locked ? 'yes' : 'no', mealId: day[k].mealId };
+    var alt = day[k].alt || {};
+    return {
+      date: date, slot: k === 'L' ? 'Lunch' : 'Dinner', meal: day[k].name, locked: day[k].locked ? 'yes' : 'no',
+      mealId: day[k].mealId, meal2: alt.name, meal2Id: alt.mealId
+    };
   });
 }
 
@@ -78,11 +84,11 @@ function readTab_(name, columns) {
   var values = sheet.getDataRange().getDisplayValues();
   var titles = values.shift();
   columns.forEach(function (c) {
-    if (titles.indexOf(c) < 0) throw new Error('Column "' + c + '" is missing in tab "' + name + '"');
+    if (titles.indexOf(c) < 0 && OPTIONAL_COLUMNS.indexOf(c) < 0) throw new Error('Column "' + c + '" is missing in tab "' + name + '"');
   });
   return values.map(function (v) {
     var row = {};
-    columns.forEach(function (c) { row[c] = v[titles.indexOf(c)]; });
+    columns.forEach(function (c) { row[c] = titles.indexOf(c) < 0 ? '' : v[titles.indexOf(c)]; });
     return row;
   });
 }

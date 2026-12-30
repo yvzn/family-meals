@@ -52,6 +52,20 @@ assert.equal(empty, 0); assert.equal(Object.keys(used).length, E.sampleMeals().l
     assert.notEqual(st.meals.find(m => m.id === r[d].D.mealId).type, 'carbs', 'dinner balances the lunch already eaten');
     assert(!Object.values(r).some(x => Object.values(x).some(s => s.name === 'Soupe de potiron')));
   } }
+/* second meal: kept when locked, wiped when not, and only a kept one blocks repeats */
+{ const st = fresh(), d = '2027-01-06', k = E.dayNo(d), alt = { mealId: 'm-pumpkin', name: 'Soupe de potiron' };
+  alt.mealId = st.meals.find(m => m.name === alt.name).id;
+  for (const locked of [true, false]) { let again = 0;
+    for (let i = 0; i < 40; i++) {
+      st.days = { [d]: { D: { mealId: 'm-lasagnes', name: 'Lasagnes', locked, alt } } };
+      const r = E.generate(st, d, all(d), rnd);
+      assert.deepEqual(r[d].D.alt, locked ? alt : undefined);
+      again += Object.values(r).some(x => Object.values(x).some(s => s.mealId === alt.mealId));
+    }
+    assert(locked ? again === 0 : again > 0, 'repeats of the second meal: ' + again); }
+  st.days = { [d]: { D: { mealId: '', name: 'X', locked: true, alt } } };
+  assert(!E.generate(st, d, { ...all(d), [k + 'D']: false }, rnd)[d].D, 'an unticked split slot goes away');
+  const c = E.context(st, '2027-01-07'); assert(E.issues(c, (k + 1) + 'D', c.byId[alt.mealId], {}).some(x => x.name === 'repeat')); }
 /* yesterday's meal, from another plan, counts as a repeat */
 { const st = fresh(); st.days['2027-01-05'] = { D: { mealId: 'm-pizza-margherita', name: '', locked: false } };
   const c = E.context(st, '2027-01-06'); assert(E.issues(c, E.dayNo('2027-01-06') + 'D', c.byId['m-pizza-margherita'], {}).some(x => x.name === 'repeat')); }
@@ -77,6 +91,11 @@ vm.runInContext(fs.readFileSync(path.join(__dirname, 'Code.gs'), 'utf8'), G);
 const load = () => JSON.parse(G.loadData()), save = c => G.saveChanges(JSON.stringify(c));
 const clean = d => JSON.parse(JSON.stringify({ meals: E.cleanMeals(d.meals), settings: E.cleanSettings(d.settings), days: E.cleanDays(d.days) }));
 assert.equal(load().meals, undefined);
+/* a Sheet made before second meals existed still loads */
+tabs.Planning = mk(); tabs.Planning.d = [['date', 'slot', 'meal', 'locked', 'mealId'], ['2027-01-04', 'Lunch', 'A', 'yes', 'a']];
+assert.deepEqual(E.cleanDays(load().days), { '2027-01-04': { L: { mealId: 'a', name: 'A', locked: true } } });
+save({ days: { '2027-01-05': { D: { mealId: 'b', name: 'B', locked: true, alt: { mealId: '', name: 'Nuggets' } } } } });
+assert.deepEqual(E.cleanDays(load().days), { '2027-01-04': { L: { mealId: 'a', name: 'A', locked: true } }, '2027-01-05': { D: { mealId: 'b', name: 'B', locked: true, alt: { mealId: '', name: 'Nuggets' } } } });
 const st = fresh(); let d = '2027-01-04';
 for (let i = 0; i < 90; i++, d = plus(d, 7)) plan(st, d, { ...all(d), [E.dayNo(d) + 'L']: i % 2 > 0 });
 st.meals[3].active = false; st.meals[4].name = '=Mum\'s "best"';
