@@ -1,4 +1,15 @@
-# Family meals: setup
+# Family meals
+
+A small phone app (in French) that plans lunches and dinners for the next 7 days from your own list of meals.
+
+- Starts today, tomorrow, or after the last planned day. You choose which meals you need.
+- Fixed meals, such as pasta on Monday evening and pizza on Saturday evening.
+- Balance rules: carbs at one meal and vegetables at the other, no meat at dinner, long cooking on weekends only. Each can be off, "if possible" or "always".
+- Avoids repeats, and lets you change, lock or pick any meal by hand.
+
+It runs for free on your Google account and keeps its data in a Google Sheet that only you can open.
+
+# Setup
 
 ## 1. Try it on your computer
 
@@ -18,7 +29,7 @@ Use your **personal** Google account. A private browser window avoids mixing acc
    - Execute as: **Me**
    - Who has access: **Only myself**
 7. Click **Deploy**, then **Authorize access**, and choose your account.
-8. Google warns that it has not verified this app. That is normal for a script you installed yourself. Click **Advanced**, then **Go to (project name)**, then **Allow**. The script asks for access to this spreadsheet only.
+8. Google warns that it has not verified this app. That is normal for a script you installed yourself. Click the small **Advanced** link at the bottom left (**Paramètres avancés** in French), then **Go to (project name)**, then **Allow**. The script asks for access to this spreadsheet only.
 9. Copy the **Web app URL** (it ends with `/exec`).
 
 Google sometimes renames these buttons, so the wording may differ a little.
